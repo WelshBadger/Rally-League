@@ -1,0 +1,59 @@
+"""Entry point. Run after each rally weekend:  python -m scraper.run [--since YYYY-MM-DD] [--source slug]
+
+For every enabled source: check robots.txt, find events since the last run, skip anything
+already stored, parse the rest, and log the run. A source that blocks us is skipped, never bypassed.
+"""
+import argparse
+import sys
+from datetime import date, timedelta
+
+from . import config
+from .adapters import REGISTRY
+from .fetcher import BlockedByRobots, Fetcher
+from .store import Store
+
+
+def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[int, int]:
+    adapter = REGISTRY[slug](fetcher)
+    run_id = store.start_run(slug)
+    found = new = 0
+    try:
+        for source_ref, url in adapter.list_events(since):
+            found += 1
+            if store.already_scraped(slug, source_ref):
+                continue
+            ev = adapter.parse_event(source_ref, url)
+            store.save_event(slug, ev)
+            new += 1
+        store.finish_run(run_id, found, new, "ok")
+    except BlockedByRobots as e:
+        store.finish_run(run_id, found, new, "failed", f"Blocked by robots.txt: {e}")
+        print(f"[{slug}] blocked by robots.txt, skipping: {e}")
+    except Exception as e:  # keep other sources running
+        store.finish_run(run_id, found, new, "failed", str(e))
+        print(f"[{slug}] failed: {e}", file=sys.stderr)
+    return found, new
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--since", help="YYYY-MM-DD (default: 10 days ago)")
+    ap.add_argument("--source", help="run a single source slug")
+    args = ap.parse_args()
+
+    since = date.fromisoformat(args.since) if args.since else date.today() - timedelta(days=10)
+    slugs = [args.source] if args.source else [s for s, on in config.SOURCES_ENABLED.items() if on]
+    slugs = [s for s in slugs if s in REGISTRY]
+    if not slugs:
+        print("No enabled sources with an adapter. Nothing to do.")
+        return 0
+
+    fetcher, store = Fetcher(), Store()
+    for slug in slugs:
+        found, new = run_source(slug, since, fetcher, store)
+        print(f"[{slug}] events found: {found}, new: {new}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

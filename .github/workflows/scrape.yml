@@ -1,0 +1,36 @@
+name: Rally League scrape
+
+# Rallies run Fri-Sun, so results settle by Sunday night. Run Sunday 22:00 UTC and again
+# Monday 07:00 UTC to catch late-published results. Also runnable by hand.
+on:
+  schedule:
+    - cron: "0 22 * * 0"
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "Only look at events on/after this date (YYYY-MM-DD)"
+        required: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run scraper
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SCRAPER_USER_AGENT: ${{ vars.SCRAPER_USER_AGENT }}
+        run: |
+          if [ -n "${{ github.event.inputs.since }}" ]; then
+            python -m scraper.run --since "${{ github.event.inputs.since }}"
+          else
+            python -m scraper.run
+          fi
