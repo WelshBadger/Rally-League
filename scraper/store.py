@@ -1,12 +1,11 @@
 """Supabase writer. Uses the service-role key (server side only)."""
-import re
-import unicodedata
 from datetime import datetime, timezone
 
 from supabase import Client, create_client
 
 from . import config
 from .base import EventResult, PersonRef
+from .names import normalise_name  # noqa: F401
 
 
 def get_client() -> Client:
@@ -15,9 +14,6 @@ def get_client() -> Client:
     return create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
 
 
-def normalise_name(name: str) -> str:
-    n = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z ]", "", n.lower()).strip()
 
 
 class Store:

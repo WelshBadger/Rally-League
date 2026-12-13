@@ -17,10 +17,10 @@ REQUEST_TIMEOUT = 30
 # Flip to True only after review. A source can still be blocked at runtime by robots.txt.
 SOURCES_ENABLED = {
     # Tynemouth Computer Services (rallyresults.org, tynecomp.co.uk, results.djames.org.uk,
-    # results.btrdarallyresults.co.uk). Owner reports permission from TCS (2026-11-15).
-    # TODO: record the exact terms here (rate limit, attribution, commercial use). Enable once
-    # the adapter exists and has been tested against sample events.
-    "tynecomp": False,
+    # results.btrdarallyresults.co.uk). Verbal permission from TCS reported by Carl (2026-11-15);
+    # no written terms yet. TODO: get a confirming email and record rate limit / attribution here.
+    # Adapter tested offline against a real page fixture; robots.txt is still enforced at runtime.
+    "tynecomp": True,
     "ewrc": False,            # robots/terms block automated access: needs permission or a licensed feed
     "juwra": False,           # WRC-level only: verify terms before enabling
     "rallyresults-uk": False, # not yet verified

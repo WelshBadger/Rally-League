@@ -5,9 +5,11 @@ config.SOURCES_ENABLED once its terms and robots.txt have been reviewed.
 """
 from ..base import SourceAdapter
 from .template import TemplateAdapter
+from .tynecomp import TynecompAdapter
 
 # slug -> adapter class
 REGISTRY: dict[str, type[SourceAdapter]] = {
     # "ewrc": EwrcAdapter,  # written only once eWRC permits automated access / provides a feed
+    "tynecomp": TynecompAdapter,
     "template": TemplateAdapter,
 }
