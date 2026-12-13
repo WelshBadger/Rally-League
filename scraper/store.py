@@ -11,7 +11,12 @@ from .names import normalise_name  # noqa: F401
 def get_client() -> Client:
     if not config.SUPABASE_URL or not config.SUPABASE_SERVICE_KEY:
         raise RuntimeError("Set SUPABASE_URL and SUPABASE_SERVICE_KEY")
-    return create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
+    from urllib.parse import urlparse
+    u = urlparse(config.SUPABASE_URL.strip())
+    print(f"Supabase URL check: scheme={u.scheme!r} host={u.hostname!r} path={u.path!r}")
+    if u.scheme != "https" or not (u.hostname or "").endswith(".supabase.co") or u.path not in ("", "/"):
+        raise RuntimeError("SUPABASE_URL must look like https://<project-id>.supabase.co (nothing after .supabase.co)")
+    return create_client(config.SUPABASE_URL.strip().rstrip("/"), config.SUPABASE_SERVICE_KEY.strip())
 
 
 
@@ -24,6 +29,8 @@ class Store:
     def source_id(self, slug: str) -> int:
         if slug not in self._source_ids:
             rows = self.db.table("sources").select("id").eq("slug", slug).limit(1).execute().data
+            if not isinstance(rows, list):
+                raise RuntimeError(f"Unexpected reply from Supabase ({type(rows).__name__}): {str(rows)[:200]!r}")
             if not rows:
                 raise RuntimeError(f"No row in 'sources' for slug '{slug}'. Run rally_league_schema.sql in Supabase.")
             self._source_ids[slug] = rows[0]["id"]
