@@ -1,7 +1,7 @@
 from datetime import date
 from pathlib import Path
 
-from scraper.adapters.tynecomp import parse_event_date, parse_overall, parse_time_ms
+from scraper.adapters.tynecomp import parse_event_date, parse_overall, parse_retirements, parse_time_ms
 
 HTML = (Path(__file__).parent / "fixtures" / "tynecomp_overall.html").read_text()
 
@@ -24,3 +24,9 @@ def test_dates_and_times():
     assert parse_event_date("Malcolm Wilson Rally 2024 8/9th March 2024 Stage") == date(2024, 3, 9)
     assert parse_event_date("14th June 2025") == date(2025, 6, 14)
     assert parse_time_ms("1:04:31") == 3871000 and parse_time_ms("") is None
+
+
+def test_retirements_and_dns():
+    r = parse_retirements((Path(__file__).parent / "fixtures" / "tynecomp_retirements.html").read_text())
+    assert [e.status for e in r] == ["retired", "retired", "dns", "retired"]
+    assert r[1].codriver.nationality == "IE" and r[0].car_number == "4"

@@ -9,10 +9,13 @@ The overall table uses semantic cell classes (oapos, classpos, carno, driver, dn
 codriver, cnat, car, class, penalty). Nationality is a flag <img title="GBR"> and is
 often blank, so blank means unknown (NOT assumed UK).
 
-Limitations: the site has no person IDs, so people get a per-site key from their
+Starters = finishers (overall table after the last stage) + retirements/DSQ/DNS from
+{BASE}/retirements.php?Retirements=Retirements&EventID=N (cells: carno, driver, dnat,
+codriver, cnat, class, car, control, reason). Status is finished / retired / dsq / dns;
+the ranking must count finished+retired+dsq as starters and ignore dns.
+
+Limitation: the site has no person IDs, so people get a per-site key from their
 normalised name; same-name people will collapse and need the reviewed merge step.
-The "overall after last stage" table lists those still running at the end; retirements
-are on a separate page and are not captured yet (status is always 'finished').
 """
 import re
 from datetime import date
@@ -86,6 +89,34 @@ def parse_overall(html: str) -> list[EntryResult]:
     return out
 
 
+def classify_reason(reason: str) -> str:
+    r = reason.lower()
+    if re.search(r"did not start|\bdns\b|non[- ]?start|withdrawn|withdrew|not start", r):
+        return "dns"
+    if re.search(r"disqualif|excluded|\bdsq\b", r):
+        return "dsq"
+    return "retired"
+
+
+def parse_retirements(html: str) -> list[EntryResult]:
+    soup = BeautifulSoup(html, "html.parser")
+    out = []
+    for row in soup.select("table.tcs tr"):
+        if not row.find("td", class_="codriver"):
+            continue
+        cod, drv = _text(row, "codriver"), _text(row, "driver")
+        if not cod:
+            continue
+        out.append(EntryResult(
+            driver=_person(drv, row.find("td", class_="dnat")) if drv else None,
+            codriver=_person(cod, row.find("td", class_="cnat")),
+            car_number=_text(row, "carno") or None, car=_text(row, "car") or None,
+            class_=_text(row, "class") or None,
+            status=classify_reason(_text(row, "reason") + " " + _text(row, "control")),
+        ))
+    return out
+
+
 class TynecompAdapter(SourceAdapter):
     slug = "tynecomp"
 
@@ -112,7 +143,12 @@ class TynecompAdapter(SourceAdapter):
         when = parse_event_date(BeautifulSoup(html, "html.parser").get_text(" ", strip=True))
         if when is None:
             raise ValueError(f"event {source_ref}: could not read event date")
+        entries = parse_overall(html)
+        seen = {e.car_number for e in entries}
+        retired = parse_retirements(self.fetcher.get(
+            f"{BASE}/retirements.php?Retirements=Retirements&EventID={source_ref}"))
+        entries += [e for e in retired if e.car_number not in seen]
         ev = EventResult(source_ref=source_ref, url=page, name=name, event_date=when,
-                         country="GB", entries=parse_overall(html))
+                         country="GB", entries=entries)
         ev.field_size = len(ev.entries)
         return ev
