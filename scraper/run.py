@@ -14,6 +14,7 @@ from .store import Store
 
 
 def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[int, int]:
+    print(f"[{slug}] starting: fetching event list...", flush=True)
     adapter = REGISTRY[slug](fetcher)
     run_id = store.start_run(slug)
     found = new = 0
@@ -21,10 +22,19 @@ def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[
         for source_ref, url in adapter.list_events(since):
             found += 1
             if store.already_scraped(slug, source_ref):
+                print(f"[{slug}] #{found} event {source_ref}: already stored, skipping", flush=True)
                 continue
-            ev = adapter.parse_event(source_ref, url)
-            store.save_event(slug, ev)
+            try:
+                ev = adapter.parse_event(source_ref, url)
+                store.save_event(slug, ev)
+            except BlockedByRobots:
+                raise
+            except Exception as e:  # one bad event must not stop the run
+                print(f"[{slug}] #{found} event {source_ref}: FAILED ({e}), continuing", flush=True)
+                continue
             new += 1
+            print(f"[{slug}] #{found} event {source_ref}: saved '{ev.name}' ({ev.event_date}), "
+                  f"{len(ev.entries)} entries", flush=True)
         store.finish_run(run_id, found, new, "ok")
     except BlockedByRobots as e:
         store.finish_run(run_id, found, new, "failed", f"Blocked by robots.txt: {e}")
