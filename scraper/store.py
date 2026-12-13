@@ -23,8 +23,10 @@ class Store:
 
     def source_id(self, slug: str) -> int:
         if slug not in self._source_ids:
-            row = self.db.table("sources").select("id").eq("slug", slug).single().execute().data
-            self._source_ids[slug] = row["id"]
+            rows = self.db.table("sources").select("id").eq("slug", slug).limit(1).execute().data
+            if not rows:
+                raise RuntimeError(f"No row in 'sources' for slug '{slug}'. Run rally_league_schema.sql in Supabase.")
+            self._source_ids[slug] = rows[0]["id"]
         return self._source_ids[slug]
 
     # ---- people ---------------------------------------------------------
