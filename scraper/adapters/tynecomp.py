@@ -26,7 +26,7 @@ from bs4 import BeautifulSoup
 from ..base import EntryResult, EventResult, PersonRef, SourceAdapter
 from ..names import normalise_name
 
-BASE = "https://results.btrdarallyresults.co.uk/results"
+BASE = "https://results.btrdarallyresults.co.uk/results"   # default host; subclasses override
 ISO3_TO_2 = {"GBR": "GB", "IRL": "IE", "ISL": "IS", "FRA": "FR", "GER": "DE", "DEU": "DE",
              "ESP": "ES", "ITA": "IT", "NLD": "NL", "NED": "NL", "BEL": "BE", "NOR": "NO",
              "SWE": "SE", "FIN": "FI", "EST": "EE", "LAT": "LV", "LVA": "LV", "POL": "PL"}
@@ -119,24 +119,28 @@ def parse_retirements(html: str) -> list[EntryResult]:
 
 class TynecompAdapter(SourceAdapter):
     slug = "tynecomp"
+    base = BASE
 
     def list_events(self, since: date) -> Iterable[tuple[str, str]]:
-        soup = BeautifulSoup(self.fetcher.get(BASE + "/", use_cache=False), "html.parser")
-        for sel in soup.find_all("select"):
+        soup = BeautifulSoup(self.fetcher.get(self.base + "/", use_cache=False), "html.parser")
+        selects = soup.find_all("select")
+        # Some hosts also have a MeetingID dropdown: only the EventID one holds events.
+        selects.sort(key=lambda x: x.get("name") != "EventID")
+        for sel in selects:
             opts = [o for o in sel.find_all("option") if (o.get("value") or "").isdigit()]
             if len(opts) > 3:
                 for o in opts:   # date filtering happens in parse_event (list has no dates)
-                    yield o["value"], f"{BASE}/index.php?EventID={o['value']}"
+                    yield o["value"], f"{self.base}/index.php?EventID={o['value']}"
                 return
 
     def parse_event(self, source_ref: str, url: str) -> EventResult:
         stages = BeautifulSoup(self.fetcher.get(
-            f"{BASE}/event_stage_select.php?OverallPositions=Results+to+a+stage&EventID={source_ref}"),
+            f"{self.base}/event_stage_select.php?OverallPositions=Results+to+a+stage&EventID={source_ref}"),
             "html.parser")
         ids = [int(o["value"]) for o in stages.find_all("option") if (o.get("value") or "").isdigit()]
         if not ids:
             raise ValueError(f"event {source_ref}: no stages listed")
-        page = f"{BASE}/overall.php?EventID={source_ref}&StageID={max(ids)}&selection=all&button=Fetch+Overall+Positions"
+        page = f"{self.base}/overall.php?EventID={source_ref}&StageID={max(ids)}&selection=all&button=Fetch+Overall+Positions"
         html = self.fetcher.get(page)
         title = BeautifulSoup(html, "html.parser").title.get_text(strip=True)
         name = re.split(r"\.\s*Overall Positions", title)[0].strip()
@@ -146,7 +150,7 @@ class TynecompAdapter(SourceAdapter):
         entries = parse_overall(html)
         seen = {e.car_number for e in entries}
         retired = parse_retirements(self.fetcher.get(
-            f"{BASE}/retirements.php?Retirements=Retirements&EventID={source_ref}"))
+            f"{self.base}/retirements.php?Retirements=Retirements&EventID={source_ref}"))
         entries += [e for e in retired if e.car_number not in seen]
         ev = EventResult(source_ref=source_ref, url=page, name=name, event_date=when,
                          country="GB", entries=entries)

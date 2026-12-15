@@ -1,10 +1,11 @@
 """Supabase writer. Uses the service-role key (server side only)."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from supabase import Client, create_client
 
 from . import config
 from .base import EventResult, PersonRef
+from .dedupe import DATE_WINDOW_DAYS, is_same_event
 from .names import normalise_name  # noqa: F401
 
 
@@ -39,7 +40,7 @@ class Store:
     # ---- people ---------------------------------------------------------
     def person_id(self, slug: str, p: PersonRef) -> str:
         """Find or create a person. Matches by the site's own ID first, never by name alone."""
-        sid = self.source_id(slug)
+        sid = self.source_id(config.IDENTITY_GROUP.get(slug, slug))
         if p.source_ref:
             hit = (self.db.table("person_source_ids").select("person_id")
                    .eq("source_id", sid).eq("source_ref", p.source_ref).execute().data)
@@ -62,19 +63,42 @@ class Store:
                 .eq("source_id", sid).eq("source_ref", source_ref).execute().data)
         return bool(rows and rows[0]["last_scraped_at"])
 
-    def save_event(self, slug: str, ev: EventResult) -> str:
+    def _find_duplicate(self, ev: EventResult, codriver_ids: set) -> str | None:
+        lo = (ev.event_date - timedelta(days=DATE_WINDOW_DAYS)).isoformat()
+        hi = (ev.event_date + timedelta(days=DATE_WINDOW_DAYS)).isoformat()
+        cands = (self.db.table("events").select("id,event_date")
+                 .gte("event_date", lo).lte("event_date", hi).execute().data)
+        for c in cands:
+            rows = (self.db.table("entries").select("codriver_id")
+                    .eq("event_id", c["id"]).execute().data)
+            if is_same_event(codriver_ids, {r["codriver_id"] for r in rows},
+                             ev.event_date, date.fromisoformat(c["event_date"])):
+                return c["id"]
+        return None
+
+    def save_event(self, slug: str, ev: EventResult) -> tuple[str, bool]:
+        """Returns (event_id, created). created=False means it was already stored from another site."""
         sid = self.source_id(slug)
+        # resolve people first so duplicates can be spotted by shared co-drivers, not by name
+        cod_ids = {id(e): self.person_id(slug, e.codriver) for e in ev.entries}
+        dup = self._find_duplicate(ev, set(cod_ids.values()))
+        now = datetime.now(timezone.utc).isoformat()
+        if dup:
+            self.db.table("event_source_refs").upsert({
+                "event_id": dup, "source_id": sid, "source_ref": ev.source_ref, "url": ev.url,
+                "last_scraped_at": now}).execute()
+            return dup, False
         event = self.db.table("events").insert({
             "name": ev.name, "event_date": ev.event_date.isoformat(),
             "country": ev.country, "surface": ev.surface}).execute().data[0]
         eid = event["id"]
         self.db.table("event_source_refs").upsert({
             "event_id": eid, "source_id": sid, "source_ref": ev.source_ref, "url": ev.url,
-            "last_scraped_at": datetime.now(timezone.utc).isoformat()}).execute()
+            "last_scraped_at": now}).execute()
 
         for e in ev.entries:
             driver_id = self.person_id(slug, e.driver) if e.driver else None
-            codriver_id = self.person_id(slug, e.codriver)
+            codriver_id = cod_ids[id(e)]
             entry = self.db.table("entries").upsert({
                 "event_id": eid, "driver_id": driver_id, "codriver_id": codriver_id,
                 "car_number": e.car_number, "car": e.car, "class": e.class_}).execute().data[0]
@@ -83,7 +107,7 @@ class Store:
                 "status": e.status, "total_time_ms": e.total_time_ms,
                 "field_size": ev.field_size, "championship_points": e.championship_points,
                 "source_id": sid}).execute()
-        return eid
+        return eid, True
 
     # ---- run log --------------------------------------------------------
     def start_run(self, slug: str) -> int:

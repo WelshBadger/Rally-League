@@ -26,11 +26,15 @@ def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[
                 continue
             try:
                 ev = adapter.parse_event(source_ref, url)
-                store.save_event(slug, ev)
+                _, created = store.save_event(slug, ev)
             except BlockedByRobots:
                 raise
             except Exception as e:  # one bad event must not stop the run
                 print(f"[{slug}] #{found} event {source_ref}: FAILED ({e}), continuing", flush=True)
+                continue
+            if not created:
+                print(f"[{slug}] #{found} event {source_ref}: '{ev.name}' ({ev.event_date}) already "
+                      f"stored from another site, linked not duplicated", flush=True)
                 continue
             new += 1
             print(f"[{slug}] #{found} event {source_ref}: saved '{ev.name}' ({ev.event_date}), "

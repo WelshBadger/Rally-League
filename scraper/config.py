@@ -21,11 +21,18 @@ SOURCES_ENABLED = {
     # no written terms yet. TODO: get a confirming email and record rate limit / attribution here.
     # Adapter tested offline against a real page fixture; robots.txt is still enforced at runtime.
     "tynecomp": True,
+    # David James results site (same software). robots.txt allows generic agents; content signal
+    # says ai-train=no (we do not train AI on it). Covered by the same Tynemouth permission.
+    "djames": True,
     "ewrc": False,            # robots/terms block automated access: needs permission or a licensed feed
     "juwra": False,           # WRC-level only: verify terms before enabling
     "rallyresults-uk": False, # not yet verified
     "shannon-it": False,      # not yet verified
 }
+
+# Sites running the same results software use one shared identity list for people, so the same
+# co-driver is one person across them. Key = source slug, value = identity group slug.
+IDENTITY_GROUP = {"djames": "tynecomp"}
 
 # Only UK co-drivers are ranked (events can be worldwide)
 UK_NATIONALITIES = {"GB", "UK"}
