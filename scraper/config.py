@@ -34,5 +34,9 @@ SOURCES_ENABLED = {
 # co-driver is one person across them. Key = source slug, value = identity group slug.
 IDENTITY_GROUP = {"djames": "tynecomp"}
 
+# How far back to collect. The league itself starts at league_start() in sql/004_league_start.sql;
+# to add earlier years later, change both dates and run again.
+COLLECT_SINCE = "2015-01-01"
+
 # Only UK co-drivers are ranked (events can be worldwide)
 UK_NATIONALITIES = {"GB", "UK"}

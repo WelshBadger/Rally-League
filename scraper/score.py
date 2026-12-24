@@ -13,9 +13,10 @@ SELECT = ("entry_id,overall_pos,class_pos,status,"
 
 
 def fetch_results(db):
+    # Ordered: without it, pages can overlap and rows be missed or counted twice.
     start = 0
     while True:
-        rows = db.table("results").select(SELECT).range(start, start + PAGE - 1).execute().data
+        rows = db.table("results").select(SELECT).order("entry_id").range(start, start + PAGE - 1).execute().data
         yield from rows
         if len(rows) < PAGE:
             return

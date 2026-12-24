@@ -34,7 +34,7 @@ MONTHS = {m: i for i, m in enumerate(
     ["january", "february", "march", "april", "may", "june", "july", "august",
      "september", "october", "november", "december"], 1)}
 DATE_RE = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?(?:\s*(?:/|&|-|and)\s*(\d{1,2})(?:st|nd|rd|th)?)?"
-                     r"\s+([A-Za-z]+)\s+(\d{4})")
+                     r"\s+([A-Za-z]+)\s+(\d{4})\b")   # \b: the site has typos such as "20026"
 
 
 def parse_time_ms(s: str):
@@ -52,6 +52,33 @@ def parse_event_date(text: str):
         if month:
             return date(int(m.group(4)), month, int(m.group(2) or m.group(1)))
     return None
+
+
+YEAR_RE = re.compile(r"\b((?:19|20)\d\d)\b")
+PLACEHOLDERS = {"tba", "tbc", "tbd", "tbn", "an other", "a n other", "unknown", "none"}
+
+
+def is_placeholder(name: str) -> bool:
+    """'TBA' and friends are not people: storing them would create one very busy co-driver."""
+    return normalise_name(name) in PLACEHOLDERS | {""}
+
+
+def events_since(options: list[tuple[str, str]], year: int) -> list[str]:
+    """Event ids worth fetching for `year` onwards. `options` is (id, name) in site order, which is
+    roughly newest first. A name with a year is judged by it; one without is skipped only when the
+    nearest dated events on BOTH sides are older. The real date is checked again after fetching."""
+    years = [int(m.group(1)) if (m := YEAR_RE.search(n)) else None for _, n in options]
+    keep = []
+    for i, (ref, _) in enumerate(options):
+        if years[i] is not None:
+            near = [years[i]]
+        else:
+            before = next((y for y in reversed(years[:i]) if y), None)
+            after = next((y for y in years[i + 1:] if y), None)
+            near = [y for y in (before, after) if y]
+        if not near or max(near) >= year:
+            keep.append(ref)
+    return keep
 
 
 def _person(name: str, nat_cell) -> PersonRef:
@@ -73,7 +100,7 @@ def parse_overall(html: str) -> list[EntryResult]:
         if not row.find("td", class_="codriver"):
             continue
         cod = _text(row, "codriver")
-        if not cod:
+        if is_placeholder(cod):
             continue
         drv = _text(row, "driver")
         pos, cpos = _text(row, "oapos"), _text(row, "classpos")
@@ -105,7 +132,7 @@ def parse_retirements(html: str) -> list[EntryResult]:
         if not row.find("td", class_="codriver"):
             continue
         cod, drv = _text(row, "codriver"), _text(row, "driver")
-        if not cod:
+        if is_placeholder(cod):
             continue
         out.append(EntryResult(
             driver=_person(drv, row.find("td", class_="dnat")) if drv else None,
@@ -129,8 +156,9 @@ class TynecompAdapter(SourceAdapter):
         for sel in selects:
             opts = [o for o in sel.find_all("option") if (o.get("value") or "").isdigit()]
             if len(opts) > 3:
-                for o in opts:   # date filtering happens in parse_event (list has no dates)
-                    yield o["value"], f"{self.base}/index.php?EventID={o['value']}"
+                named = [(o["value"], o.get_text(" ", strip=True)) for o in opts]
+                for ref in events_since(named, since.year):
+                    yield ref, f"{self.base}/index.php?EventID={ref}"
                 return
 
     def parse_event(self, source_ref: str, url: str) -> EventResult:
@@ -147,6 +175,9 @@ class TynecompAdapter(SourceAdapter):
         when = parse_event_date(BeautifulSoup(html, "html.parser").get_text(" ", strip=True))
         if when is None:
             raise ValueError(f"event {source_ref}: could not read event date")
+        named = YEAR_RE.search(name)
+        if named and abs(int(named.group(1)) - when.year) > 1:
+            raise ValueError(f"event {source_ref}: date {when} does not fit the name '{name}'")
         entries = parse_overall(html)
         seen = {e.car_number for e in entries}
         retired = parse_retirements(self.fetcher.get(

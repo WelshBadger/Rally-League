@@ -5,7 +5,7 @@ already stored, parse the rest, and log the run. A source that blocks us is skip
 """
 import argparse
 import sys
-from datetime import date, timedelta
+from datetime import date
 
 from . import config
 from .adapters import REGISTRY
@@ -26,6 +26,10 @@ def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[
                 continue
             try:
                 ev = adapter.parse_event(source_ref, url)
+                if ev.event_date < since:
+                    print(f"[{slug}] #{found} event {source_ref}: {ev.event_date} is before {since}, "
+                          f"not stored", flush=True)
+                    continue
                 _, created = store.save_event(slug, ev)
             except BlockedByRobots:
                 raise
@@ -51,11 +55,11 @@ def run_source(slug: str, since: date, fetcher: Fetcher, store: Store) -> tuple[
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--since", help="YYYY-MM-DD (default: 10 days ago)")
+    ap.add_argument("--since", help="YYYY-MM-DD (default: config.COLLECT_SINCE)")
     ap.add_argument("--source", help="run a single source slug")
     args = ap.parse_args()
 
-    since = date.fromisoformat(args.since) if args.since else date.today() - timedelta(days=10)
+    since = date.fromisoformat(args.since or config.COLLECT_SINCE)
     slugs = [args.source] if args.source else [s for s, on in config.SOURCES_ENABLED.items() if on]
     slugs = [s for s in slugs if s in REGISTRY]
     if not slugs:
