@@ -48,5 +48,44 @@ def test_ledger_rows():
         "entries": {"codriver_id": "c1", "event_id": "e1",
                     "events": {"event_date": "2024-03-09", "country": "GB"},
                     "people": {"nationality": "GB"}}}])
-    assert sum(r["points"] for r in rows) == 2 + 5 + 1 + 18
+    assert sum(r["points"] for r in rows) == 2 + 5 + 1 + 9   # one starter = small event, so 18 is halved
     assert all(r["codriver_id"] == "c1" and r["award_date"] == "2024-03-09" for r in rows)
+
+
+def _field(n, name, extra_dns=0):
+    def row(i, status, pos):
+        return {"status": status, "overall_pos": pos, "class_pos": None,
+                "entries": {"codriver_id": i, "event_id": "e", "people": {"nationality": "GB"},
+                            "events": {"name": name, "event_date": "2024-01-01", "country": "GB"}}}
+    return ([row(i, "finished", i + 1) for i in range(n)] +
+            [row(100 + i, "dns", None) for i in range(extra_dns)])
+
+
+def _winner(rows):
+    return {r["kind"]: r["points"] for r in rows if r["codriver_id"] == 0}
+
+
+def test_small_event_halves_position_points_only():
+    assert _winner(score.ledger_rows(_field(12, "Mini Challenge"))) == {"start": 2, "finish": 5, "overall_small": 13}
+
+
+def test_twenty_starters_is_full_points_and_non_starters_do_not_count():
+    assert _winner(score.ledger_rows(_field(20, "Stages")))["overall"] == 25
+    assert "overall_small" in _winner(score.ledger_rows(_field(19, "Stages", extra_dns=5)))
+
+
+def test_small_championship_round_keeps_full_points():
+    assert _winner(score.ledger_rows(_field(16, "Beatson's Jim Clark Rally (BRC)")))["overall"] == 25
+
+
+def test_small_last_place_still_scores_one():
+    assert ("overall_small", 1) in s.score_result("finished", 40, None, "GB", "GB", small=True)
+
+
+def test_top_level_names():
+    for n in ("Visit Conwy Cambrian Rally 2022 - National", "Visit Conwy Cambrian National Rally 2023",
+              "Trackrod Rally Yorkshire 2023", "Severn Valley National Stages Rally - BRC"):
+        assert not s.is_small_event(n, 8)
+    for n in ("Trackrod Mini Challenge 2023", "Visit Conwy Cambrian Mini Challenge Rally 2023",
+              "Visit Conwy Cambrian Rally 2022 - Bowler Defenders"):
+        assert s.is_small_event(n, 8)

@@ -3,6 +3,8 @@
 Every number lives in the tables below, so changing a rule means editing one line here.
 Rules stack: a rally win earns start + finish + class + overall (+ international) points.
 """
+import re
+
 VERSION = "v1"
 
 START_POINTS = 2
@@ -18,6 +20,17 @@ NATIONAL_CHAMP_CLASS = {1: 15, 2: 10, 3: 5}       # season-end national champion
 FLOOR = 1                                         # last place on any scale still scores 1
 
 STARTERS = {"finished", "retired", "dsq"}          # dns earns nothing
+
+# Small events: with fewer than SMALL_FIELD starters, position points are halved (rounded up).
+# Top-level events are exempt: a British Championship round can have 16 cars, all of them quick.
+SMALL_FIELD = 20
+# The last two are championship rounds whose names do not say so. Add others here as they turn up.
+TOP_LEVEL = re.compile(r"\bBRC\b|British Rally Championship|\bInternational\b"
+                       r"|\bCambrian\b.*\bNational\b|\bTrackrod Rally Yorkshire\b", re.I)
+
+
+def is_small_event(name, starters):
+    return starters < SMALL_FIELD and not TOP_LEVEL.search(name or "")
 
 
 def scale(pos, top, floor=FLOOR):
@@ -40,7 +53,7 @@ def is_international(event_country, nationality):
     return bool(nat and ev and nat != ev)
 
 
-def score_result(status, overall_pos, class_pos, event_country, nationality):
+def score_result(status, overall_pos, class_pos, event_country, nationality, small=False):
     """Return [(kind, points), ...] for one co-driver's result on one rally."""
     if status not in STARTERS:
         return []
@@ -51,9 +64,12 @@ def score_result(status, overall_pos, class_pos, event_country, nationality):
     if class_pos in CLASS_POINTS:
         out.append(("class", CLASS_POINTS[class_pos]))
     if overall_pos:
-        out.append(("overall", scale(overall_pos, RALLY_TOP)))
+        placed = [("overall", scale(overall_pos, RALLY_TOP))]
         if is_international(event_country, nationality):
-            out.append(("international", scale(overall_pos, INTL_RALLY_TOP)))
+            placed.append(("international", scale(overall_pos, INTL_RALLY_TOP)))
+        if small:   # separate kinds, so the site can explain the points and count wins correctly
+            placed = [(f"{kind}_small", (pts + 1) // 2) for kind, pts in placed]
+        out += placed
     return out
 
 
